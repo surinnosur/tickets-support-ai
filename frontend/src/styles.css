@@ -15,28 +15,3 @@ h2,
 h3 {
   font-family: "Fraunces", Georgia, serif;
 }
-
-.panel-scroll,
-.results-scroll {
-  scrollbar-width: thin;
-  scrollbar-color: #0f6e6e #efe6d6;
-}
-
-.results-scroll {
-  scrollbar-color: #d7b48a #1c1917;
-}
-
-.panel-scroll::-webkit-scrollbar,
-.results-scroll::-webkit-scrollbar {
-  width: 10px;
-}
-
-.panel-scroll::-webkit-scrollbar-thumb,
-.results-scroll::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background: #0f6e6e;
-}
-
-.results-scroll::-webkit-scrollbar-thumb {
-  background: #d7b48a;
-}

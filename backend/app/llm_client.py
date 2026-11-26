@@ -80,6 +80,7 @@ class SubscriptionChatClient:
             model=self.model_id,
             api_key=self.api_key,
             base_url=self.base_url,
+            default_headers={"api-key": self.api_key},
             timeout=self.timeout_s,
             temperature=0,
         )

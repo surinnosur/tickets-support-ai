@@ -1,20 +1,23 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { fetchApproaches, fetchScenarios, fetchStats, search } from "./api";
-import type { Approach, ApproachId, Scenario, SearchResponse, Stats } from "./types";
+import type { Approach, Match, Scenario, SearchResponse, Stats } from "./types";
 
 const RESULT_LIMIT = 3;
+const SHORTLIST_SIZE = 5;
+const FEATURED_WEAK_SPOTS = new Set(["nt4-snowflake", "ambiguous-duplicate", "boilerplate"]);
 
 export function App() {
   const [approaches, setApproaches] = useState<Approach[]>([]);
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
-  const [approach, setApproach] = useState<ApproachId>("llm");
+  const [useLlm, setUseLlm] = useState(true);
   const [subject, setSubject] = useState("");
   const [description, setDescription] = useState("");
   const [topN, setTopN] = useState(RESULT_LIMIT);
   const [minScore, setMinScore] = useState(0.7);
   const [activeScenario, setActiveScenario] = useState<string | null>(null);
   const [result, setResult] = useState<SearchResponse | null>(null);
+  const [shown, setShown] = useState(RESULT_LIMIT);
   const [scenarioNote, setScenarioNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -27,11 +30,8 @@ export function App() {
         setScenarios(scenarioBody.scenarios);
         setStats(statsBody);
         const assistant = approachBody.approaches[0];
-        if (assistant) {
-          setApproach(assistant.id);
-          if (assistant.default_min_score != null) {
-            setMinScore(assistant.default_min_score);
-          }
+        if (assistant?.default_min_score != null) {
+          setMinScore(assistant.default_min_score);
         }
       })
       .catch((err: Error) => {
@@ -41,28 +41,44 @@ export function App() {
       });
   }, []);
 
-  async function runSearch(next?: { subject: string; description: string; note: string | null }) {
+  async function runSearch(next?: {
+    subject?: string;
+    description?: string;
+    note?: string | null;
+    useLlm?: boolean;
+  }) {
     const subjectValue = next?.subject ?? subject;
     const descriptionValue = next?.description ?? description;
+    const llmOn = next?.useLlm ?? useLlm;
     setLoading(true);
     setError(null);
-    if (next) {
+    if (next && next.note !== undefined) {
       setScenarioNote(next.note);
     }
     try {
+      const wanted = Math.min(RESULT_LIMIT, Math.max(1, topN));
       const body = await search({
         subject: subjectValue,
         description: descriptionValue,
-        approach,
-        top_n: Math.min(RESULT_LIMIT, Math.max(1, topN)),
+        approach: llmOn ? "llm" : "cross_encoder",
+        top_n: llmOn ? wanted : SHORTLIST_SIZE,
         min_score: minScore,
       });
       setResult(body);
+      setShown(wanted);
     } catch (err) {
       setResult(null);
       setError(err instanceof Error ? err.message : "Search failed");
     } finally {
       setLoading(false);
+    }
+  }
+
+  function toggleLlm() {
+    const next = !useLlm;
+    setUseLlm(next);
+    if (result) {
+      void runSearch({ useLlm: next });
     }
   }
 
@@ -78,25 +94,59 @@ export function App() {
     });
   }
 
-  const selected = approaches.find((item) => item.id === approach) ?? approaches[0];
+  const selected = approaches[0];
+  const modeLabel = useLlm ? (selected?.label ?? "Resolution assistant") : "Retrieval only";
+  const otherHits = result ? otherMatches(result, shown) : [];
+  const relatedHit =
+    result?.llm && !result.llm.fallback && result.llm.status === "insufficient_match" &&
+    result.llm.query_issue === "none" && result.matches.length === 0 &&
+    otherHits[0]?.above_threshold
+      ? otherHits[0]
+      : null;
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-6 lg:h-screen lg:overflow-hidden lg:px-8">
+    <div className="mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-6 lg:px-8">
       <header className="mb-5 shrink-0">
         <p className="text-xs font-semibold uppercase tracking-[0.22em] text-teal-800">
           Support ticket similarity
         </p>
         <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
           <h1 className="font-serif text-4xl text-stone-900">Similar past tickets</h1>
-          <span className="rounded-full bg-teal-800 px-3 py-1 text-sm font-medium text-amber-50">
-            {selected?.label ?? "Resolution assistant"}
-          </span>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={useLlm}
+              aria-label="Use the language model"
+              disabled={loading}
+              onClick={toggleLlm}
+              className="flex items-center gap-2 rounded-full border border-teal-900/20 bg-white/80 py-1 pl-3 pr-1 text-sm font-medium text-stone-800 disabled:opacity-60"
+            >
+              Language model
+              <span
+                className={`rounded-full px-3 py-0.5 text-xs font-semibold ${
+                  useLlm ? "bg-teal-800 text-amber-50" : "bg-stone-300 text-stone-700"
+                }`}
+              >
+                {useLlm ? "On" : "Off"}
+              </span>
+            </button>
+            <span className="rounded-full bg-teal-800 px-3 py-1 text-sm font-medium text-amber-50">
+              {modeLabel}
+            </span>
+          </div>
         </div>
         <p className="mt-3 max-w-3xl text-stone-700">
           Paste a new ticket. The assistant finds resolved history, rewrites the request when a
           language model is available, and shows how a past ticket was fixed. If the model cannot
           be called, the retrieved neighbors stay on the page and are labeled as a fallback.
           Resolution notes are for the agent. They are not part of the retrieval score.
+        </p>
+        <p className="mt-2 max-w-3xl text-sm text-stone-600">
+          <strong>How it finds matches:</strong> it combines exact keyword matching (BM25) with
+          meaning-based matching, so tickets worded differently still surface, then a second
+          ranker re-reads the shortlist side by side with your ticket. With the language model on,
+          it also assesses which ones are relevant and explains its choices.
         </p>
         {stats && (
           <div className="mt-3 flex flex-wrap gap-2 text-xs text-stone-600">
@@ -113,9 +163,9 @@ export function App() {
         {bootError && <p className="mt-3 text-sm text-red-800">{bootError}</p>}
       </header>
 
-      <div className="grid min-h-0 flex-1 gap-5 lg:grid-cols-[minmax(320px,420px)_1fr]">
+      <div className="grid flex-1 items-start gap-5 lg:grid-cols-[minmax(320px,420px)_1fr]">
         <form
-          className="panel-scroll flex flex-col gap-3 overflow-y-auto rounded-3xl border border-white/70 bg-white/80 p-5 shadow-lg shadow-stone-900/5 backdrop-blur"
+          className="flex flex-col gap-3 rounded-3xl border border-white/70 bg-white/80 p-5 shadow-lg shadow-stone-900/5 backdrop-blur"
           onSubmit={(event) => {
             event.preventDefault();
             setActiveScenario(null);
@@ -123,14 +173,14 @@ export function App() {
           }}
         >
           <ScenarioList
-            title="Expected to work"
+            title="Example tickets"
             scenarios={scenarios.filter((item) => item.group === "expected")}
             activeId={activeScenario}
             onPick={applyScenario}
           />
           <ScenarioList
-            title="Known weak spots"
-            scenarios={scenarios.filter((item) => item.group === "fragile")}
+            title="Challenging examples"
+            scenarios={scenarios.filter((item) => FEATURED_WEAK_SPOTS.has(item.id))}
             activeId={activeScenario}
             onPick={applyScenario}
           />
@@ -192,10 +242,10 @@ export function App() {
         </form>
 
         <section
-          className="flex min-h-80 flex-col overflow-hidden rounded-3xl border border-teal-900/10 bg-stone-950/95 text-amber-50 shadow-xl shadow-teal-950/20 lg:min-h-0"
+          className="flex min-h-80 flex-col rounded-3xl border border-teal-900/10 bg-stone-950/95 text-amber-50 shadow-xl shadow-teal-950/20"
           aria-live="polite"
         >
-          <div className="results-scroll min-h-0 flex-1 overflow-y-auto p-5">
+          <div className="p-5">
           {!result && !error && (
             <p className="text-amber-100/70">Pick a scenario or paste a ticket. Nothing has been searched yet.</p>
           )}
@@ -275,7 +325,7 @@ export function App() {
             <p className="mb-3 text-xs uppercase tracking-wide text-amber-100/60">Model: {result.model}</p>
           )}
           {scenarioNote && result && <Banner tone="note">{scenarioNote}</Banner>}
-          {result && shownMatches(result).map((hit, index) => {
+          {result && result.matches.slice(0, shown).map((hit, index) => {
             const best = index === 0 && hit.above_threshold;
             return (
             <article
@@ -377,6 +427,21 @@ export function App() {
             </article>
             );
           })}
+          {relatedHit && (
+            <article className="mt-4 rounded-2xl border border-amber-200/40 bg-slate-800/90 p-4 text-slate-100">
+              <h3 className="text-lg font-semibold">Related ticket for review: {relatedHit.ticket_id} · {relatedHit.subject}</h3>
+              <p className="mt-2 text-sm text-amber-100">
+                The search found this related ticket, but the language model did not confirm it as a
+                match. A high search score does not mean its resolution applies.
+              </p>
+              <p className="mt-2">{relatedHit.description}</p>
+              <div className="mt-3 rounded-2xl bg-slate-900/80 p-3 text-sm">
+                <strong>How it was resolved. </strong>
+                {relatedHit.resolution_notes || "No resolution notes on this ticket."}
+              </div>
+            </article>
+          )}
+          {result && <OtherMatches hits={relatedHit ? otherHits.slice(1) : otherHits} />}
           </div>
         </section>
       </div>
@@ -401,8 +466,45 @@ function queryIssueLabel(issue: string): string {
   return "The query needs a closer look.";
 }
 
-function shownMatches(result: SearchResponse) {
-  return result.matches.slice(0, Math.min(RESULT_LIMIT, result.matches.length));
+function otherMatches(result: SearchResponse, shown: number): Match[] {
+  return [...result.matches.slice(shown), ...(result.other_matches ?? [])];
+}
+
+function OtherMatches({ hits }: { hits: Match[] }) {
+  if (hits.length === 0) {
+    return null;
+  }
+  return (
+    <details className="mt-4 rounded-2xl border border-slate-600 bg-slate-900/70 p-3">
+      <summary className="cursor-pointer text-sm font-semibold text-slate-200">
+        {hits.length} other retrieved {hits.length === 1 ? "ticket" : "tickets"}
+      </summary>
+      <p className="mt-2 text-xs text-amber-100">These tickets may not be relevant; review them before using their resolutions.</p>
+      <div className="mt-3 flex flex-col gap-2">
+        {hits.map((hit) => (
+          <details className="rounded-xl bg-slate-800/90 p-3 text-slate-100" key={hit.ticket_id}>
+            <summary className="cursor-pointer text-sm">
+              <span className="font-semibold">
+                {hit.ticket_id} · {hit.subject}
+              </span>
+              <span className="ml-2 font-mono text-xs text-slate-300">
+                retrieval {(hit.cross_encoder_score ?? hit.score).toFixed(3)}
+              </span>
+            </summary>
+            <p className="mt-2 text-xs text-slate-300">
+              {hit.category} · {hit.status}
+              {hit.created_at ? ` · ${hit.created_at}` : ""}
+            </p>
+            <p className="mt-2 text-sm">{hit.description}</p>
+            <div className="mt-2 rounded-xl bg-slate-900/80 p-3 text-sm">
+              <strong>How it was resolved. </strong>
+              {hit.resolution_notes || "No resolution notes on this ticket."}
+            </div>
+          </details>
+        ))}
+      </div>
+    </details>
+  );
 }
 
 function barWidth(score: number, cut: number | null): string {

@@ -1,6 +1,6 @@
 # Support Ticket Similarity Assistant
 
-When a new ticket comes in, show similar resolved tickets and how they were fixed. The UI has one mode, the resolution assistant. It retrieves a short list, then asks a language model to rewrite the query and drop tickets that are not relevant. If the model cannot be called, the retrieved neighbors are still shown.
+When a new ticket comes in, show similar resolved tickets and how they were fixed. The resolution assistant retrieves a short list, then can ask a language model to rewrite the query and judge relevance. The language model can be turned off, and if it cannot be called, the retrieved neighbors are still shown.
 
 Design: `SOLUTION_DESIGN.md`. Earlier retrieval notes: `design_v1.md`. Scenarios: `TEST_SCENARIOS.md`.
 
@@ -86,7 +86,7 @@ cd backend
 | `POST /search` | `{subject, description, approach, top_n, min_score, category}` |
 | `POST /reload` | Re-read the seed JSON, replace MySQL, refit. Local demo only. No auth. |
 
-`approach` for the UI is `llm`. Omit `min_score` to use the assistant cut of 0.70 on the model relevance score (0.90 high, 0.75 medium). Retrieval builds the candidate list with BM25 and MiniLM embeddings in a local Chroma directory (`backend/data/chroma`, override with `CHROMA_PATH`), drops duplicates, and reranks with a cross-encoder. The model then sees the top five. Low relevance is dropped. If none remain, the status is `insufficient_match`. A missing key, a bad URL, a rate limit, a timeout, or a reply that fails validation falls back to that retrieved order. MySQL remains the ticket store. The API rewrites the Chroma directory from MySQL on startup and on `/reload`.
+The UI uses `llm` with the language model on and `cross_encoder` with it off. Omit `min_score` to use the assistant cut of 0.70 on the model relevance score (0.90 high, 0.75 medium). Retrieval builds the candidate list with BM25 and MiniLM embeddings in a local Chroma directory (`backend/data/chroma`, override with `CHROMA_PATH`), drops duplicates, and reranks with a cross-encoder. The model then sees the top five. Low relevance is dropped. If none remain, the status is `insufficient_match`; the UI may show a high-scoring retrieved ticket for review, clearly marked as not confirmed by the model. A high retrieval score does not establish that its resolution applies. A missing key, a bad URL, a rate limit, a timeout, or a reply that fails validation falls back to that retrieved order. MySQL remains the ticket store. The API rewrites the Chroma directory from MySQL on startup and on `/reload`.
 
 ## Dockerized API
 
@@ -105,5 +105,5 @@ cd backend
 - `data/` — seed tickets and the example incoming tickets
 - `v1/ticket_utils.py` — TF-IDF fit, cosine, and `find_top_matches`. Keyword overlap stays as a diagnostic.
 - `backend/app/` — cleaning, MySQL, retrieval, the LangChain judge, API
-- `frontend/` — React test bench
+- `frontend/` — React UI
 - `docker-compose.yml` — MySQL, optional API

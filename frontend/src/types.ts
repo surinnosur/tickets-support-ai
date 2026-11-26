@@ -75,6 +75,7 @@ export interface SearchResponse {
   model?: string | null;
   llm?: LlmJudgment | null;
   matches: Match[];
+  other_matches?: Match[];
 }
 
 export interface Stats {

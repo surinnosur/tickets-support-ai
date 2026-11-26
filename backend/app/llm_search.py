@@ -217,12 +217,14 @@ def _apply_judgment(
     if blocked:
         summary = f"{public['query_feedback']} {summary}".strip()
     public["summary"] = summary
+    shown_ids = {str(hit["ticket_id"]) for hit in kept}
     return {
         **base,
         "message": summary,
         "confident": confident,
         "no_good_match": not confident,
         "matches": kept if usable else _as_neighbors(kept),
+        "other_matches": [hit for hit in matches if str(hit["ticket_id"]) not in shown_ids],
         "llm": public,
     }
 
@@ -253,6 +255,7 @@ def _fallback(
         "confident": confident,
         "no_good_match": not confident,
         "matches": trimmed,
+        "other_matches": matches[top_n:],
         "llm": {
             "status": "matches_found" if confident else "insufficient_match",
             "fallback": True,

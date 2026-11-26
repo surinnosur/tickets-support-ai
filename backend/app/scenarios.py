@@ -10,17 +10,16 @@ SCENARIOS: list[dict] = [
     {
         "id": "nt1-password-email",
         "group": "expected",
-        "title": "Password reset email never arrives",
+        "title": "Missing password reset email",
         "subject": "Can't log in, password reset email never arrives",
         "description": (
             "A customer requested a password reset an hour ago and says the "
             "email still hasn't shown up, even after checking spam."
         ),
         "note": (
-            "Should rank T-1001 (password reset token shown in the wrong case) "
-            "first. The fix is adjacent, not identical: T-1001 is 'email arrived "
-            "but the password looks wrong', this ticket is 'email never arrived'. "
-            "The agent still needs to read the resolution before reusing it."
+            "T-1001 is related but not the same issue: its email arrived, "
+            "but the password was rejected. Its resolution may not help "
+            "with a missing email."
         ),
     },
     {
@@ -84,16 +83,13 @@ SCENARIOS: list[dict] = [
     {
         "id": "typos",
         "group": "expected",
-        "title": "Typos within edit distance",
+        "title": "Password reset with typos",
         "subject": "Cant logn, paswrd reseet emial never arives",
         "description": "User cheked spam and the lnk still isnt there.",
         "note": (
-            "SymSpell rewrites a token only when it is not already a word and a "
-            "history word is close: logn to login, paswrd to password, emial to "
-            "email, reseet to reset, lnk to link. T-1001 should lead. cheked and "
-            "isnt are left alone (checked is not in the history, isnt is a real "
-            "contraction). The suggestion is still the adjacent password-reset fix, "
-            "not proof the email was sent."
+            "The search corrects several misspellings before finding related "
+            "tickets. T-1001 is about an email that arrived, not a missing email, "
+            "so its resolution is not necessarily applicable."
         ),
     },
     {
@@ -119,11 +115,9 @@ SCENARIOS: list[dict] = [
         "subject": "Seeing duplicate items",
         "description": "Customer says there are duplicate items and wants them removed.",
         "note": (
-            "T-1103 (duplicate records after re-sync) and T-1303 (charged twice, "
-            "tag duplicate-charge) are different fixes: a dedupe script versus a "
-            "refund. A one-line query does not say which. The UI must show both "
-            "neighbors and the agent has to choose. Copying either resolution "
-            "blindly is the failure mode the support team described."
+            "Duplicate records and a duplicate charge require different fixes. "
+            "This request does not say which is meant, so ask for clarification "
+            "rather than copying a resolution."
         ),
     },
     {
@@ -133,11 +127,8 @@ SCENARIOS: list[dict] = [
         "subject": "Dashboard is broken",
         "description": "Customer reports an issue with the dashboard and wants it fixed as soon as possible.",
         "note": (
-            "'Dashboard' appears in many categories (render, permissions, "
-            "performance, export). IDF downweights it, and little else is left, "
-            "so the top score should stay under the confidence line. The starter "
-            "keyword-overlap scorer does the opposite: it can look strong because "
-            "a few shared words cover most of a short query."
+            "A dashboard can fail in many ways. Ask for the specific symptom "
+            "before choosing a resolution."
         ),
     },
     {
